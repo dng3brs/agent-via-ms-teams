@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Teams 連携 CUA オーケストレーターの src を、依頼の流れから読み解く教材。">
+  <title>Teams の依頼をたどる｜src 学習ガイド</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="learning.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="#main"><span class="brand-icon" aria-hidden="true">⌘</span> src 学習ガイド</a>
+      <a class="top-link" href="#reference">ソース索引</a>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="章の目次">
+      <p class="nav-title">学習の順序</p>
+      <a href="#overview">01 <span>目的と全体像</span></a>
+      <a href="#journey">02 <span>依頼を動かす</span></a>
+      <a href="#storage">03 <span>DB と状態遷移</span></a>
+      <a href="#agent">04 <span>実行とファイル</span></a>
+      <a href="#operations">05 <span>起動・例外・確認問題</span></a>
+      <a href="#reference">06 <span>ソース索引・用語</span></a>
+    </nav>
+    <main id="main" tabindex="-1">
+      <section id="overview" aria-labelledby="overview-title">
+        <div class="hero">
+          <p class="eyebrow">TEAMS 連携 CUA オーケストレーター</p>
+          <h1 id="overview-title">Teams の依頼を<br>コードまでたどる</h1>
+          <p>チャットに届いた依頼を記録し、必要に応じて AI が画面を操作し、返答を届ける仕組みを学びます。</p>
+          <a class="button primary" href="#journey">架空の依頼を動かす</a>
+        </div>
+        <h2>目的と全体像</h2>
+        <p>このプログラムは、Teams を依頼窓口にして、作業を順番に進める調整役です。依頼者はチャットで依頼や追加情報を送り、プログラムは SQLite に記録して Codex に処理を渡します。結果の通知が必要なら、返信を次の周回で Teams に投稿します。</p>
+        <div class="flow" aria-label="Teams、SQLite、調整役、Codex の順に渡る依頼">
+          <a href="#journey"><strong>Teams</strong><small>依頼・返信の窓口</small></a><span aria-hidden="true">→</span>
+          <a href="#storage"><strong>SQLite</strong><small>依頼と履歴の記録</small></a><span aria-hidden="true">→</span>
+          <a href="#entry"><strong>調整役</strong><small>1 ターンの進行</small></a><span aria-hidden="true">→</span>
+          <a href="#agent"><strong>Codex</strong><small>判断と必要な画面操作</small></a>
+        </div>
+        <div class="callout" id="entry">
+          <strong>1 周回と 1 ターン</strong>
+          <p><strong>周回</strong>は「投稿待ちをすべて送信 → 新着を登録 → 最大 1 ターンを実行 → 待機」の繰り返しです。<strong>ターン</strong>は一つの依頼を進める実行単位で、開始時点の未処理の受信をまとめて取り込みます。追加情報を受け取ると、同じ依頼の次のターンに進めます。</p>
+          <p class="refs"><a href="../src/main.js">main.js</a> の <code>main</code> ・ <a href="../src/orchestrator.js">orchestrator.js</a> の <code>runOnce</code></p>
+        </div>
+      </section>
+
+      <section id="journey" aria-labelledby="journey-title">
+        <h2 id="journey-title">依頼を動かす</h2>
+        <p>架空の備品申請を例に、各段階で何が変わるかを確認します。</p>
+        <div class="simulator">
+          <div class="sim-head">
+            <div><label for="scenario">シナリオ</label>
+              <select id="scenario">
+                <option value="complete">完了して返信</option>
+                <option value="waiting">追加情報を受け取って再開</option>
+                <option value="failure">成果物の不備で失敗</option>
+              </select>
+            </div>
+            <button id="reset" type="button">最初に戻る</button>
+          </div>
+          <ol class="timeline" id="timeline" aria-label="シナリオの段階"></ol>
+          <div class="sim-body" aria-live="polite">
+            <p class="step-meta" id="step-meta"></p>
+            <h3 id="step-title"></h3>
+            <p id="step-text"></p>
+            <dl class="meters">
+              <div><dt>依頼の状態</dt><dd id="request-state"></dd></div>
+              <div><dt>ターン</dt><dd id="turn-number"></dd></div>
+              <div><dt>返信の状態</dt><dd id="reply-state"></dd></div>
+            </dl>
+            <p class="refs"><a id="step-source" href="../src/teams/logic.js"></a></p>
+          </div>
+          <div class="sim-actions">
+            <button id="previous" type="button">前の段階</button>
+            <button id="next" type="button" class="primary">次の段階</button>
+          </div>
+          <noscript>シナリオを操作するには JavaScript が必要です。処理の順序は各章でも読めます。</noscript>
+        </div>
+        <h3>Teams の受信ルール</h3>
+        <ul>
+          <li><code>【新規】備品を申請したい</code> で UUID（依頼を識別する ID）を採番します。</li>
+          <li><code>【ReqID:11111111-1111-4111-8111-111111111111】部署は総務です</code> は、該当 ID の受信記録がある場合に追加情報として扱います。未登録 ID は受信処理のエラーになります。</li>
+          <li>空本文や対象の接頭辞がない投稿は取り込み対象外です。登録済みメッセージ ID に達すると走査を打ち切ります。</li>
+          <li>DB に受信が 0 件なら最新の対象 1 件、以降は周回ごとに最大 25 件を取得します。登録後の編集や削除は DB に反映されません。</li>
+        </ul>
+        <p class="refs"><a href="../src/teams/logic.js">接頭辞と走査の停止条件</a> ・ <a href="../src/teams/index.js">チャット走査と受信登録</a> ・ <a href="../src/teams/attachments.js">添付ファイルの受け渡し</a></p>
+      </section>
+
+      <section id="storage" aria-labelledby="storage-title">
+        <h2 id="storage-title">DB と状態遷移</h2>
+        <p>依頼を箱、ターンを作業回、メッセージをその箱に入った受信・返信と考えると、どの情報をどこで探すかが見えてきます。</p>
+        <div class="table-wrap">
+          <table>
+            <caption>SQLite の 4 テーブル</caption>
+            <thead><tr><th scope="col">テーブル</th><th scope="col">1 行が表すもの</th><th scope="col">つながり</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><code>cua_requests</code></th><td>依頼と現在の状態</td><td>依頼 ID で関連行を探す</td></tr>
+              <tr><th scope="row"><code>cua_turns</code></th><td>依頼ごとの実行 1 回</td><td>依頼 ID ＋ ターン番号で識別</td></tr>
+              <tr><th scope="row"><code>cua_messages</code></th><td>受信または送信 1 件</td><td>受信直後の <code>turn_no</code> は <code>NULL</code>。送信は 1 ターンにつき最大 1 件</td></tr>
+              <tr><th scope="row"><code>cua_attachments</code></th><td>添付 1 ファイルの名前とバイト列</td><td>メッセージ行の ID ＋ 添付番号で識別</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>依頼の状態と投稿の状態</h3>
+        <div class="state-grid">
+          <div><strong>依頼</strong><p><code>pending</code> → <code>running</code> → <code>waiting</code> または終了状態。<code>waiting</code> は未処理の受信が入ると次の選出で <code>running</code> になります。</p></div>
+          <div><strong>送信メッセージ</strong><p><code>post_status</code> は <code>pending</code> → <code>posted</code>。依頼が <code>completed</code> でも返信が投稿待ちの時間があります。</p></div>
+        </div>
+        <p>終了状態は <code>completed</code>（完了）、<code>unsupported</code>（対象外）、<code>cancelled</code>（取消）、<code>failed</code>（失敗）です。終了後の追加情報は受信記録に残りますが、新しいターンは割り当てられません。</p>
+        <details>
+          <summary>コードを読む　処理する依頼はどう決まる？</summary>
+          <p><code>startNextTurn</code> は <code>pending</code> または <code>waiting</code> で未割当の受信がある依頼を候補にし、登録時刻と ID を基準に最も古い候補を選びます。すでに <code>running</code> があれば選出しません。ターンを作り、対象の受信すべてに番号を付け、依頼を <code>running</code> にする操作を一つのトランザクションにまとめます。</p>
+          <p>実行経路では <code>queue.js</code> の SQL が <code>waiting</code> から直接 <code>running</code> に更新します。<code>turns.js</code> の <code>transition</code> が表す補助ルールでは <code>waiting</code> から <code>pending</code> を経由します。</p>
+        </details>
+        <p class="refs"><a href="../src/database.js">テーブル定義</a> ・ <a href="../src/queue.js">ターンの選出と入力の確定</a> ・ <a href="../src/turns.js">状態の補助ルール</a> ・ <a href="../test/sqlite.test.js">SQLite の統合テスト</a></p>
+      </section>
+
+      <section id="agent" aria-labelledby="agent-title">
+        <h2 id="agent-title">実行とファイル</h2>
+        <p><code>runOnce</code> は DB で確定した入力を作業フォルダーに書き出し、エージェントを起動します。実行後にコードが成果物を検査し、依頼状態や返信を DB に反映します。</p>
+        <div class="agent-flow">
+          <div><b>準備</b><a href="../src/context.js"><code>prepareTurn</code></a><p>入力と添付を配置し、初回の共通指示を依頼単位で写します。</p></div>
+          <div><b>Stage 1</b><a href="../src/stage1.js"><code>Stage1Agent.run</code></a><p>入力と履歴を読み、スキルの選択や返答を組み立てます。</p></div>
+          <div><b>Stage 2（必要時）</b><a href="../src/cua.js"><code>delegate</code></a><p>渡された指示をもとに、Windows MCP で画面を操作して結果を返します。</p></div>
+          <div><b>確定</b><a href="../src/completion.js"><code>finishTurn</code></a><p>成果物を検査し、終了時刻・依頼状態・送信待ちをまとめて記録します。</p></div>
+        </div>
+        <details>
+          <summary>コードを読む　1 ターンを組み立てる 4 つの呼び出し</summary>
+          <p><code>runOnce</code> から主要な呼び出しを順に抜き出すと、入力を確定し、ファイルに変換し、実行結果を DB に戻す流れが見えます。</p>
+          <pre><code>turn = await startNextTurn(client);
+if (!turn) return null;
+const context = await prepareTurn(/* 作業場所、入力、指示 */);
+const process = await this.agent.run(turn, context);
+result = await finishTurn(/* DB 接続、ターン、成果物、実行結果 */);</code></pre>
+          <p>教材用に引数や DB の開閉を一部省略しています。<a href="../src/orchestrator.js">orchestrator.js の runOnce を開く</a></p>
+        </details>
+        <div class="detail-grid">
+          <div>
+            <h3>作業フォルダーの例</h3>
+            <pre aria-label="依頼の作業フォルダー"><code>&lt;storage_root&gt;/&lt;依頼UUID&gt;/
+├─ common_instructions/
+├─ skills/                 選択後
+└─ turns/
+   └─ turn_001/
+      ├─ input/42/
+      │  ├─ message.md
+      │  └─ attachments/
+      ├─ agent-context.json
+      ├─ cua/call_001/     委譲した場合
+      ├─ status.json
+      ├─ execution.md
+      └─ output/
+         ├─ message.md     返信ありの場合
+         └─ attachments/   添付がある場合</code></pre>
+          </div>
+          <div>
+            <h3>Stage 1 の成果物</h3>
+            <pre><code>{ "status": "completed",
+  "send_message": true }</code></pre>
+            <ul>
+              <li><code>status.json</code> は上の 2 キーだけで状態と返信有無を宣言します。</li>
+              <li><code>execution.md</code> には実行記録を残します。</li>
+              <li>返信ありなら空でない <code>output/message.md</code> が必要です。標準設定では <code>completed</code> の場合のみ返信を省略でき、その場合は <code>output/</code> にファイルを置けません。</li>
+            </ul>
+          </div>
+        </div>
+        <details>
+          <summary>スキルの固定と Stage 2 への委譲</summary>
+          <p>スキルは作業分野ごとの手順書です。ホストが候補を検査し、選択が確定すると依頼フォルダーにコピーします。後続ターンでも同じコピーを使います。</p>
+          <p>標準の流れでは Stage 1 側が <code>dispatch.json</code> を置き、ホストが連番の呼び出しフォルダーに <code>cua-context.json</code> を作って Stage 2 を起動します。Stage 2 の <code>result.md</code> とホストの <code>outcome.json</code> が結果を伝えます。許容時間には Stage 1 の残り時間も反映します。</p>
+          <p class="refs"><a href="../src/skills.js">スキル選択と固定</a> ・ <a href="../src/cua.js">委譲プロトコル</a> ・ <a href="../common_instructions/stage1.md">Stage 1 指示</a> ・ <a href="../common_instructions/stage2.md">Stage 2 指示</a></p>
+        </details>
+      </section>
+
+      <section id="operations" aria-labelledby="operations-title">
+        <h2 id="operations-title">起動・例外・確認問題</h2>
+        <h3>入口の使い分け</h3>
+        <dl class="commands">
+          <div><dt><code>npm start</code></dt><dd>周回を開始します。<code>running.lock</code> を排他的に作成し、停止要求を周回の区切りや待機中に確認します。</dd></div>
+          <div><dt><code>npm run login</code></dt><dd>Teams 用 Edge のプロファイルでログインする入口です。</dd></div>
+          <div><dt><code>npm run messages</code></dt><dd>設定された DB の受信・送信を JSON で表示します。</dd></div>
+          <div><dt><code>npm run intake -- --help</code></dt><dd>Teams を経由せず依頼や入力をローカルで登録する CLI の使い方を表示します。</dd></div>
+        </dl>
+        <p>運用時は Node.js 22.13 以降と <a href="../config.example.toml">TOML の設定例</a>を起点に、DB、作業フォルダー、Stage 1／2 のコマンドと制限時間を指定します。対象チャットは別の JSON で指定します。標準の Codex ラッパーは <code>logs/stage1/</code> と <code>logs/stage2/</code> にイベント、標準エラー、起動・終了の記録を保存します。</p>
+        <h3>どこで止まったかを見分ける</h3>
+        <ul>
+          <li>プロセスの起動失敗、タイムアウト、非ゼロ終了、成果物の不備は、ターンにエラーを記録し、依頼を <code>failed</code> にします。たとえば必須の返信本文がない場合は <code>invalid_artifacts</code> です。</li>
+          <li>Teams や DB の例外がメインループまで伝わるとプロセスは終了します。中断された <code>running</code> の自動復旧はありません。</li>
+          <li>Teams に投稿した後で DB 更新前に停止すると、再起動時に同じ返信が投稿される可能性があります。画面構造や読み込みの変化は添付や送受信に影響します。</li>
+        </ul>
+        <p class="refs"><a href="../README.md">運用手順</a> ・ <a href="../src/processes.js">プロセスの制限時間</a> ・ <a href="../src/codex-cli.js">Codex の起動とログ</a> ・ <a href="../src/teams/outbound.js">送信と投稿済み更新</a></p>
+        <h3>理解を確認する</h3>
+        <details>
+          <summary>返信ありで完了した直後、Teams に返信は表示される？</summary>
+          <p>ターン終了時点では SQLite に送信待ちとして保存されます。次の周回の最初に投稿されます。 <a href="../test/sqlite.test.js">統合テストで確認</a></p>
+        </details>
+        <details>
+          <summary>追加情報待ちの依頼に、新しい受信が 2 件たまったら？</summary>
+          <p>次のターンを始める際に、同じ依頼の未割当受信 2 件をまとめてそのターンに割り当てます。 <a href="../src/queue.js">startNextTurn を確認</a></p>
+        </details>
+        <details>
+          <summary>正常終了したエージェントが必須のファイルを書き忘れたら？</summary>
+          <p>終了コードが 0 でも成果物検査に失敗し、依頼は <code>failed</code> になります。返信は登録されません。 <a href="../test/completion.test.js">成果物のテストで確認</a></p>
+        </details>
+      </section>
+
+      <section id="reference" aria-labelledby="reference-title">
+        <h2 id="reference-title">ソース索引・用語</h2>
+        <p>ファイル名、関数名、役割から <code>src</code> の参照先を探せます。リンク先の関数名をエディターで検索すると、該当箇所を開けます。</p>
+        <label class="search-label" for="source-search">ソースを絞り込む</label>
+        <input id="source-search" type="search" placeholder="例　添付、queue.js、finishTurn" aria-controls="source-list">
+        <p id="source-count" role="status"></p>
+        <ul id="source-list" class="source-list"></ul>
+        <noscript><a href="../src/">src フォルダーを参照</a></noscript>
+        <h3>用語集</h3>
+        <dl class="glossary">
+          <div><dt>CUA</dt><dd>Computer Use Agent。人が行うように画面を見て、クリックや入力を行うエージェント。<a href="#agent">実行とファイル</a></dd></div>
+          <div><dt>Playwright</dt><dd>ブラウザー操作のライブラリ。このプログラムでは Teams のチャットを読み書きするために使います。<a href="#journey">依頼を動かす</a></dd></div>
+          <div><dt>Windows MCP</dt><dd>標準の Stage 2 が画面の確認や入力に使うツールの接続先。<a href="#agent">実行とファイル</a></dd></div>
+          <div><dt>トランザクション</dt><dd>複数の DB 変更をまとめて確定する仕組み。途中で失敗した際は変更を取り消せます。<a href="#storage">DB と状態遷移</a></dd></div>
+          <div><dt>マニフェスト</dt><dd>入力、作業場所、成果物などのパスをエージェントに伝える JSON。<a href="#agent">実行とファイル</a></dd></div>
+        </dl>
+      </section>
+      <footer><a href="#main">ページの先頭へ</a></footer>
+    </main>
+  </div>
+</body>
+</html>
