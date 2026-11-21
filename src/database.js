@@ -1,10 +1,10 @@
-﻿import {DatabaseSync} from 'node:sqlite';
-import {mkdir} from 'node:fs/promises';
-import path from 'node:path';
+﻿import { DatabaseSync } from "node:sqlite";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
 export async function connect(filename) {
-  await mkdir(path.dirname(path.resolve(filename)), {recursive:true});
+  await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
   const db = new DatabaseSync(filename);
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000');
+  db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000");
   db.end = async () => db.close();
   await migrate(db);
   return db;
