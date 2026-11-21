@@ -1,0 +1,46 @@
+{
+  "name": "desktop",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "pnpm build && electron .",
+    "build": "tsc && tsc -p tsconfig.renderer.json && node ../../scripts/copy-renderer.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "package": "pnpm build && electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "latest",
+    "typescript": "latest",
+    "@types/node": "latest",
+    "electron-builder": "latest"
+  },
+  "build": {
+    "appId": "local.expense.cua",
+    "productName": "Expense CUA",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Expense CUA",
+        "schemes": [
+          "expense-cua"
+        ]
+      }
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.business"
+    },
+    "linux": {
+      "target": "dir"
+    },
+    "win": {
+      "target": "dir"
+    }
+  }
+}

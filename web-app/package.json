@@ -1,0 +1,18 @@
+{
+  "name": "expense-cua-mock",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "dev:web": "pnpm --filter web dev",
+    "dev:desktop": "pnpm --filter desktop dev",
+    "dev": "pnpm -r --parallel --filter web --filter desktop dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter desktop build && playwright test",
+    "register:protocol": "pnpm --filter desktop build && node scripts/register-protocol.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest",
+    "electron": "^44.5.1"
+  }
+}
