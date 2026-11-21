@@ -1,0 +1,6 @@
+node_modules/
+data/
+var/
+logs/
+config.local.toml
+running.lock

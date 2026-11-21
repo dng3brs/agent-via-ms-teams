@@ -1,0 +1,12 @@
+storage_root = "./var/requests"
+poll_interval_seconds = 10.0
+
+# Adjust the absolute node, script, codex and uvx paths for your environment.
+database_path = "./data/db.sqlite"
+[stage1]
+command = ["C:/Program Files/nodejs/node.exe", "C:/path/to/ms-teams-union-cua/src/codex-cli.js", "--stage", "1", "--codex", "C:/path/to/codex.exe"]
+timeout_seconds = 900.0
+
+[stage2]
+command = ["C:/Program Files/nodejs/node.exe", "C:/path/to/ms-teams-union-cua/src/codex-cli.js", "--stage", "2", "--codex", "C:/path/to/codex.exe", "--uvx", "C:/path/to/uvx.exe"]
+timeout_seconds = 240.0
